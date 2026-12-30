@@ -13,6 +13,8 @@ import {
   Menu,
   X,
   CreditCard,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useModelStatus } from "../hooks/useModelStatus";
@@ -41,6 +43,7 @@ const PAGE_TITLES = {
 
 export default function AppLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
   const { user, logout } = useAuth();
   const { health, checking, refresh } = useModelStatus();
   const navigate = useNavigate();
@@ -89,40 +92,42 @@ export default function AppLayout() {
     );
   };
 
-  const sidebarContent = (
+  const sidebarContent = (collapsed = false) => (
     <div className="flex flex-col h-full bg-[#0B192C] text-slate-200">
-      <div className="px-5 py-5 border-b border-white/10 flex items-center justify-between">
+      <div className={`px-3 py-5 border-b border-white/10 flex items-center ${collapsed ? "justify-center" : "justify-between"}`}>
         <div className="flex items-center gap-3">
           <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-blue-500 to-blue-700 flex items-center justify-center shadow-lg shadow-blue-900/40">
             <CreditCard className="h-5 w-5 text-white" />
           </div>
-          <div>
+          {!collapsed && <div>
             <h1 className="text-base font-bold text-white tracking-tight leading-none">
               ShieldPay AI
             </h1>
             <p className="text-[11px] text-blue-300 font-medium mt-1">
               Fraud Detection Suite
             </p>
-          </div>
+          </div>}
         </div>
-        <button
+        {!collapsed && <button
           onClick={() => setSidebarOpen(false)}
           className="lg:hidden p-1.5 rounded-lg hover:bg-white/10 text-slate-300"
           aria-label="Close sidebar"
         >
           <X className="h-5 w-5" />
-        </button>
+        </button>}
       </div>
 
-      <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+      <nav className={`flex-1 ${collapsed ? "px-2" : "px-3"} py-4 space-y-1 overflow-y-auto`}>
         {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
           <NavLink
             key={to}
             to={to}
             end={end}
             onClick={() => setSidebarOpen(false)}
+            title={collapsed ? label : undefined}
+            aria-label={collapsed ? label : undefined}
             className={({ isActive }) =>
-              `flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
+              `flex items-center ${collapsed ? "justify-center px-0" : "gap-3 px-3.5"} py-2.5 rounded-xl text-sm font-medium transition-all ${
                 isActive
                   ? "bg-[#1D4ED8] text-white shadow-sm shadow-blue-950/50"
                   : "text-slate-300 hover:bg-white/8 hover:text-white"
@@ -130,12 +135,12 @@ export default function AppLayout() {
             }
           >
             <Icon className="h-4.5 w-4.5 shrink-0" />
-            <span>{label}</span>
+            {!collapsed && <span>{label}</span>}
           </NavLink>
         ))}
       </nav>
 
-      <div className="p-3 border-t border-white/10">
+      {!collapsed && <div className="p-3 border-t border-white/10">
         <div className="rounded-xl bg-white/5 px-3.5 py-3 mb-2">
           <p className="text-xs font-semibold text-white truncate">
             {user?.name || "Analyst"}
@@ -151,15 +156,23 @@ export default function AppLayout() {
           <LogOut className="h-4.5 w-4.5" />
           <span>Logout</span>
         </button>
-      </div>
+      </div>}
     </div>
   );
 
   return (
     <div className="min-h-screen flex bg-[#F4F6FA]">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:block lg:w-64 lg:shrink-0 lg:sticky lg:top-0 lg:h-screen">
-        {sidebarContent}
+      <aside className={`hidden lg:block shrink-0 sticky top-0 h-screen transition-[width] duration-200 ease-in-out ${sidebarCollapsed ? "w-16" : "w-64"}`}>
+        {sidebarContent(sidebarCollapsed)}
+        <button
+          onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
+          className="absolute top-[5.4rem] -right-3 z-20 h-6 w-6 rounded-full border border-slate-200 bg-white text-slate-600 shadow-sm flex items-center justify-center hover:text-blue-700"
+          aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+          title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+        >
+          {sidebarCollapsed ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronLeft className="h-3.5 w-3.5" />}
+        </button>
       </aside>
 
       {/* Mobile Drawer */}
@@ -170,7 +183,7 @@ export default function AppLayout() {
             onClick={() => setSidebarOpen(false)}
           />
           <aside className="relative w-72 max-w-[85vw] h-full shadow-2xl">
-            {sidebarContent}
+            {sidebarContent(false)}
           </aside>
         </div>
       )}
