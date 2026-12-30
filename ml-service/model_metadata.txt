@@ -1,0 +1,3 @@
+Algorithm: XGBoost Classifier
+Scaling Applied: StandardScaler on Time, Amount
+Oversampling Method: SMOTE
