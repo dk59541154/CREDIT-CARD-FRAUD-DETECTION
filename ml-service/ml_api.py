@@ -103,6 +103,16 @@ def load_artifacts() -> None:
             artifacts["metrics"] = json.loads(METRICS_PATH.read_text(encoding="utf-8"))
         if IMPORTANCE_PATH.exists():
             artifacts["feature_importance"] = json.loads(IMPORTANCE_PATH.read_text(encoding="utf-8"))
+
+        # Do not report the known truncated legacy model as an operational model.
+        dataset_rows = (artifacts["metadata"] or {}).get("dataset", {}).get("total_rows", 0)
+        evaluation = (artifacts["metrics"] or {}).get("evaluation", {})
+        if dataset_rows < 280_000 or evaluation.get("fraud_count", 0) < 1:
+            artifacts["model"] = None
+            artifacts["load_error"] = (
+                "The installed model artifacts were not evaluated on a complete dataset containing fraud. "
+                "Place the complete creditcard.csv in ml-service/ and retrain with train_model.py."
+            )
     except Exception as exc:  # pragma: no cover
         artifacts["model"] = None
         artifacts["load_error"] = f"Failed to load ML artifacts: {exc}"
@@ -244,6 +254,8 @@ def health() -> dict[str, Any]:
 
 @app.get("/model/overview")
 def model_overview() -> dict[str, Any]:
+    if artifacts["model"] is None:
+        raise HTTPException(status_code=503, detail=artifacts["load_error"] or "A valid evaluated model is not loaded.")
     if artifacts["metadata"] is None:
         raise HTTPException(
             status_code=503,
@@ -254,6 +266,8 @@ def model_overview() -> dict[str, Any]:
 
 @app.get("/model/metrics")
 def model_metrics() -> dict[str, Any]:
+    if artifacts["model"] is None:
+        raise HTTPException(status_code=503, detail=artifacts["load_error"] or "A valid evaluated model is not loaded.")
     if artifacts["metrics"] is None:
         raise HTTPException(
             status_code=503,
@@ -264,6 +278,8 @@ def model_metrics() -> dict[str, Any]:
 
 @app.get("/model/feature-importance")
 def model_feature_importance() -> dict[str, Any]:
+    if artifacts["model"] is None:
+        raise HTTPException(status_code=503, detail=artifacts["load_error"] or "A valid evaluated model is not loaded.")
     if artifacts["feature_importance"] is None:
         raise HTTPException(
             status_code=503,

@@ -31,9 +31,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import seaborn as sns
-from imblearn.over_sampling import SMOTE
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
     accuracy_score,
     average_precision_score,
@@ -46,9 +43,8 @@ from sklearn.metrics import (
     roc_auc_score,
     roc_curve,
 )
-from sklearn.model_selection import StratifiedKFold, cross_val_score, train_test_split
+from sklearn.model_selection import GridSearchCV, StratifiedKFold, train_test_split
 from sklearn.preprocessing import StandardScaler
-from sklearn.tree import DecisionTreeClassifier
 
 try:
     from xgboost import XGBClassifier
@@ -166,42 +162,25 @@ def extract_feature_importance(model: Any, feature_names: list[str]) -> dict[str
 
 
 def build_candidate_models(random_state: int = 42) -> dict[str, Any]:
-    models: dict[str, Any] = {
-        "Logistic Regression": LogisticRegression(
-            max_iter=1000,
-            C=1.0,
-            random_state=random_state,
-        ),
-        "Decision Tree": DecisionTreeClassifier(
-            max_depth=10,
-            min_samples_split=10,
-            min_samples_leaf=4,
-            random_state=random_state,
-        ),
-        "Random Forest": RandomForestClassifier(
+    if not XGBOOST_AVAILABLE:
+        raise RuntimeError("XGBoost is required. Install ml-service/requirements.txt before training.")
+    return {
+        "XGBoost Classifier": XGBClassifier(
             n_estimators=150,
-            max_depth=14,
-            min_samples_leaf=2,
+            max_depth=5,
+            learning_rate=0.08,
+            subsample=0.8,
+            colsample_bytree=0.8,
+            eval_metric="aucpr",
+            scale_pos_weight=1.0,
             n_jobs=-1,
             random_state=random_state,
         ),
     }
-    if XGBOOST_AVAILABLE:
-        models["XGBoost"] = XGBClassifier(
-            n_estimators=150,
-            max_depth=6,
-            learning_rate=0.1,
-            subsample=0.8,
-            colsample_bytree=0.8,
-            eval_metric="logloss",
-            n_jobs=-1,
-            random_state=random_state,
-        )
-    return models
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Train Credit Card Fraud Detection models with SMOTE")
+    parser = argparse.ArgumentParser(description="Train and evaluate XGBoost on the complete credit card dataset")
     parser.add_argument(
         "--data",
         type=Path,
@@ -210,6 +189,7 @@ def main() -> None:
     )
     parser.add_argument("--test-size", type=float, default=0.2)
     parser.add_argument("--random-state", type=int, default=42)
+    parser.add_argument("--allow-incomplete", action="store_true", help="Allow a dataset under 280,000 rows (for explicitly nonstandard datasets).")
     args = parser.parse_args()
 
     if not args.data.exists():
@@ -224,6 +204,10 @@ def main() -> None:
     print(f"[1/6] Loading dataset: {args.data}")
     df = pd.read_csv(args.data)
 
+    if len(df) < 280_000 and not args.allow_incomplete:
+        print(f"[ERROR] Refusing to train on {len(df):,} rows; the canonical creditcard.csv has 284,807 rows. This appears truncated. Provide the complete dataset or explicitly pass --allow-incomplete.", file=sys.stderr)
+        sys.exit(1)
+
     missing_cols = [col for col in FEATURES + [TARGET] if col not in df.columns]
     if missing_cols:
         print(f"[ERROR] Dataset is missing required columns: {missing_cols}", file=sys.stderr)
@@ -232,6 +216,14 @@ def main() -> None:
     if df[FEATURES + [TARGET]].isna().any().any():
         print("[WARN] Missing values detected in selected columns; dropping affected rows.")
         df = df.dropna(subset=FEATURES + [TARGET]).reset_index(drop=True)
+
+    duplicate_count = int(df.duplicated().sum())
+    if duplicate_count:
+        print(f"[WARN] Removing {duplicate_count:,} duplicate rows before splitting.")
+        df = df.drop_duplicates().reset_index(drop=True)
+    if set(df[TARGET].dropna().unique()) != {0, 1}:
+        print("[ERROR] The complete cleaned dataset must contain both Class 0 and Class 1.", file=sys.stderr)
+        sys.exit(1)
 
     print("[2/6] Running EDA and generating plots...")
     eda_summary = run_eda(df)
@@ -256,33 +248,16 @@ def main() -> None:
     X_train_scaled = scaler.fit_transform(X_train)
     X_test_scaled = scaler.transform(X_test)
 
-    print("[4/6] Applying SMOTE strictly to the training set...")
-    before_counts = {
+    print("[4/6] Computing class weight from the training split (no resampling)...")
+    train_counts = {
         "genuine": int((y_train == 0).sum()),
         "fraud": int((y_train == 1).sum()),
     }
-    smote = SMOTE(random_state=args.random_state)
-    X_train_bal, y_train_bal = smote.fit_resample(X_train_scaled, y_train)
-    after_counts = {
-        "genuine": int((y_train_bal == 0).sum()),
-        "fraud": int((y_train_bal == 1).sum()),
-    }
-    print(f"      Before SMOTE: {before_counts}")
-    print(f"      After  SMOTE: {after_counts}")
+    scale_pos_weight = train_counts["genuine"] / train_counts["fraud"]
+    print(f"      Training counts: {train_counts}; scale_pos_weight={scale_pos_weight:.3f}")
 
-    # Plot SMOTE distribution
-    fig, axes = plt.subplots(1, 2, figsize=(9, 4))
-    sns.barplot(x=["Genuine (0)", "Fraud (1)"], y=[before_counts["genuine"], before_counts["fraud"]], palette=["#10B981", "#EF4444"], ax=axes[0])
-    axes[0].set_title("Training Set Before SMOTE")
-    sns.barplot(x=["Genuine (0)", "Fraud (1)"], y=[after_counts["genuine"], after_counts["fraud"]], palette=["#10B981", "#EF4444"], ax=axes[1])
-    axes[1].set_title("Training Set After SMOTE")
-    plt.tight_layout()
-    plt.savefig(REPORTS_DIR / "smote_distribution.png", dpi=140)
-    plt.close()
-
-    print("[5/6] Training and evaluating candidate models on untouched test set...")
+    print("[5/6] Tuning XGBoost on training data and evaluating on untouched test set...")
     candidates = build_candidate_models(random_state=args.random_state)
-    cv = StratifiedKFold(n_splits=3, shuffle=True, random_state=args.random_state)
 
     results: list[dict[str, Any]] = []
     fitted_models: dict[str, Any] = {}
@@ -292,9 +267,18 @@ def main() -> None:
     reports_text: dict[str, str] = {}
 
     for name, model in candidates.items():
-        print(f"      Training {name}...")
-        cv_f1 = float(cross_val_score(model, X_train_bal, y_train_bal, cv=cv, scoring="f1", n_jobs=-1).mean())
-        model.fit(X_train_bal, y_train_bal)
+        print(f"      Tuning {name} with stratified CV on training data only...")
+        model.set_params(scale_pos_weight=scale_pos_weight)
+        search = GridSearchCV(
+            model,
+            param_grid={"max_depth": [4, 5], "learning_rate": [0.05, 0.08]},
+            scoring="average_precision",
+            cv=StratifiedKFold(n_splits=3, shuffle=True, random_state=args.random_state),
+            n_jobs=1,
+            refit=True,
+        )
+        search.fit(X_train_scaled, y_train)
+        model = search.best_estimator_
         fitted_models[name] = model
 
         y_pred = model.predict(X_test_scaled)
@@ -334,7 +318,9 @@ def main() -> None:
             "f1_score": round(f1, 6),
             "roc_auc": round(roc_auc, 6) if roc_auc is not None else None,
             "pr_auc": round(pr_auc, 6) if pr_auc is not None else None,
-            "cv_f1_smote_train": round(cv_f1, 6),
+            "scale_pos_weight": round(scale_pos_weight, 6),
+            "cv_average_precision": round(float(search.best_score_), 6),
+            "selected_parameters": search.best_params_,
         }
         results.append(row)
         print(
@@ -342,8 +328,8 @@ def main() -> None:
             f"ROC-AUC={roc_auc:.4f} | PR-AUC={pr_auc:.4f}"
         )
 
-    # Select best model by PR-AUC (primary for imbalanced fraud detection), tie-break by F1-score
-    best_row = max(results, key=lambda r: (r["pr_auc"] or 0.0, r["f1_score"]))
+    # The selected XGBoost model is fixed before evaluation; the test set is never used for selection.
+    best_row = results[0]
     best_name = best_row["model"]
     best_model = fitted_models[best_name]
     print(f"\n[6/6] Best model selected: {best_name} (PR-AUC={best_row['pr_auc']}, F1={best_row['f1_score']})")
@@ -406,7 +392,7 @@ def main() -> None:
     metadata = {
         "model_name": best_name,
         "algorithm": best_name,
-        "description": f"Best-performing classifier selected by test-set PR-AUC and F1-score after SMOTE balancing on training data only.",
+        "description": "XGBoost Classifier trained with scale_pos_weight computed from the training split. The stratified test set was held out for final evaluation only.",
         "trained_at": datetime.now(timezone.utc).isoformat(),
         "features": FEATURES,
         "target": TARGET,
@@ -419,21 +405,21 @@ def main() -> None:
             "fraud_count": eda_summary["fraud_count"],
             "fraud_percentage": eda_summary["fraud_percentage"],
             "missing_values": eda_summary["missing_values"],
-            "duplicate_rows": eda_summary["duplicate_rows"],
+            "duplicate_rows": duplicate_count,
         },
         "split": {
             "strategy": "stratified",
             "test_size": args.test_size,
             "random_state": args.random_state,
-            "train_rows_before_smote": int(len(X_train)),
+            "train_rows": int(len(X_train)),
             "test_rows_untouched": int(len(X_test)),
+            "train_genuine": train_counts["genuine"],
+            "train_fraud": train_counts["fraud"],
+            "test_genuine": int((y_test == 0).sum()),
+            "test_fraud": int((y_test == 1).sum()),
         },
-        "smote": {
-            "applied_to": "training_set_only",
-            "applied_at_inference": False,
-            "before": before_counts,
-            "after": after_counts,
-        },
+        "imbalance_handling": {"method": "scale_pos_weight", "value": scale_pos_weight, "computed_from": "training split only"},
+        "selected_parameters": best_row["selected_parameters"],
         "xgboost_available": XGBOOST_AVAILABLE,
     }
     (BASE_DIR / "model_metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
@@ -449,6 +435,11 @@ def main() -> None:
         "pr_auc": best_row["pr_auc"],
         "confusion_matrix": best_cm,
         "classification_report": reports_text[best_name],
+        "evaluation": {
+            "test_samples": int(len(y_test)),
+            "genuine_count": int((y_test == 0).sum()),
+            "fraud_count": int((y_test == 1).sum()),
+        },
         "roc_curve": roc_curves.get(best_name, []),
         "pr_curve": pr_curves.get(best_name, []),
         "model_comparison": results,
@@ -465,7 +456,8 @@ def main() -> None:
         f"- **Best Model:** {best_name}",
         f"- **Dataset:** `{args.data.name}` ({eda_summary['total_rows']:,} rows, {eda_summary['columns']} cols)",
         f"- **Class Imbalance:** {eda_summary['genuine_count']:,} genuine vs {eda_summary['fraud_count']:,} fraud ({eda_summary['fraud_percentage']}%)",
-        f"- **SMOTE (Train Only):** Before `{before_counts}` -> After `{after_counts}`",
+        f"- **Test Split:** {len(y_test):,} rows ({int((y_test == 0).sum()):,} genuine, {int((y_test == 1).sum()):,} fraud)",
+        f"- **Imbalance Handling:** `scale_pos_weight={scale_pos_weight:.6f}` (training split only)",
         "",
         "## Model Comparison (Untouched Test Set)",
         "",
@@ -479,6 +471,30 @@ def main() -> None:
         )
     report_lines.extend(["", "## Best Model Classification Report", "", "```text", reports_text[best_name].strip(), "```"])
     (REPORTS_DIR / "evaluation_report.md").write_text("\n".join(report_lines), encoding="utf-8")
+
+    plain_report = [
+        "CREDIT CARD FRAUD DETECTION - MODEL EVALUATION REPORT",
+        "======================================================",
+        f"Algorithm: {best_name}",
+        f"Dataset: {args.data.name} ({eda_summary['total_rows']:,} rows after dropping {duplicate_count:,} exact duplicates)",
+        f"Full cleaned dataset classes: {eda_summary['genuine_count']:,} genuine, {eda_summary['fraud_count']:,} fraud",
+        f"Test samples: {len(y_test):,} ({int((y_test == 0).sum()):,} genuine, {int((y_test == 1).sum()):,} fraud)",
+        f"Accuracy: {best_row['accuracy']:.6f}",
+        f"Fraud precision: {best_row['precision']:.6f}",
+        f"Fraud recall: {best_row['recall']:.6f}",
+        f"Fraud F1-score: {best_row['f1_score']:.6f}",
+        f"ROC-AUC: {best_row['roc_auc']:.6f}" if best_row["roc_auc"] is not None else "ROC-AUC: Not available",
+        f"PR-AUC: {best_row['pr_auc']:.6f}" if best_row["pr_auc"] is not None else "PR-AUC: Not available",
+        f"Confusion matrix (TN, FP, FN, TP): {best_cm['tn']}, {best_cm['fp']}, {best_cm['fn']}, {best_cm['tp']}",
+        "",
+        "Classification report:",
+        reports_text[best_name].strip(),
+        "",
+        "Parameters selected by stratified cross-validation on training split only:",
+        json.dumps(best_row["selected_parameters"], indent=2),
+        f"scale_pos_weight: {scale_pos_weight:.6f}",
+    ]
+    (BASE_DIR / "evaluation_report.txt").write_text("\n".join(plain_report) + "\n", encoding="utf-8")
 
     print("\nArtifacts saved cleanly inside ml-service/:")
     print("  - fraud_model.pkl")

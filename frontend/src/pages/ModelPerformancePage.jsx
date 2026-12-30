@@ -52,8 +52,8 @@ export default function ModelPerformancePage() {
   if (!result?.available || !result?.data) {
     return (
       <PendingMlState
-        title="Evaluation Metrics Pending Member 1 Model Delivery"
-        description="Accuracy, Precision, Recall, F1-score, ROC-AUC, PR-AUC, Confusion Matrix, ROC Curve, and Precision-Recall Curve are never fabricated. Once Member 1 trains and evaluates the real models on creditcard.csv and starts the FastAPI service, all actual metrics will render here automatically."
+        title="Complete Dataset Evaluation Unavailable"
+        description="The current model artifacts came from a truncated 1 MB snapshot and are blocked by FastAPI. Place the complete 284,807-row creditcard.csv in ml-service/ and run the training command to publish real stratified test metrics here."
         onRetry={loadMetrics}
         retrying={loading}
       />
@@ -65,6 +65,7 @@ export default function ModelPerformancePage() {
   const rocCurve = data.roc_curve || data.rocCurve || [];
   const prCurve = data.pr_curve || data.prCurve || [];
   const comparison = data.model_comparison || data.modelComparison || [];
+  const evaluation = data.evaluation || {};
 
   return (
     <div className="space-y-6">
@@ -80,6 +81,21 @@ export default function ModelPerformancePage() {
         <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
           Verified FastAPI Output
         </span>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        {[
+          ["Test samples", evaluation.test_samples],
+          ["Genuine transactions", evaluation.genuine_count],
+          ["Fraudulent transactions", evaluation.fraud_count],
+        ].map(([label, value]) => (
+          <div key={label} className="card-surface px-5 py-4">
+            <p className="text-xs font-medium text-slate-500">{label}</p>
+            <p className="text-xl font-bold text-[#0B192C] mt-1">
+              {Number.isFinite(Number(value)) ? Number(value).toLocaleString() : "—"}
+            </p>
+          </div>
+        ))}
       </div>
 
       {data.warning && (
@@ -175,6 +191,15 @@ export default function ModelPerformancePage() {
               </p>
             </div>
           </div>
+        </div>
+      )}
+
+      {data.classification_report && (
+        <div className="card-surface p-6">
+          <h3 className="text-base font-bold text-[#0B192C] mb-3">Classification Report</h3>
+          <pre className="overflow-x-auto rounded-xl bg-slate-50 border border-slate-200 p-4 text-xs leading-relaxed text-slate-700">
+            {data.classification_report}
+          </pre>
         </div>
       )}
 

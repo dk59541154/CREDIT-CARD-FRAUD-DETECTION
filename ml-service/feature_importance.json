@@ -1,46 +1,38 @@
 {
-  "method": "XGBoost feature_importances_ (extracted directly from uploaded fraud_model.pkl)",
-  "note": "V1-V28 are anonymized PCA components. No real-world semantic meanings are assigned.",
+  "method": "Tree-based feature importance (feature_importances_)",
+  "note": "V1-V17 are anonymized PCA components. No real-world semantic meanings are assigned.",
   "features": [
     {
       "feature": "V14",
-      "importance": 0.894246
-    },
-    {
-      "feature": "V21",
-      "importance": 0.050459
-    },
-    {
-      "feature": "V4",
-      "importance": 0.037961
-    },
-    {
-      "feature": "V6",
-      "importance": 0.005785
-    },
-    {
-      "feature": "V1",
-      "importance": 0.003697
+      "importance": 0.370073
     },
     {
       "feature": "V10",
-      "importance": 0.003381
+      "importance": 0.176777
     },
     {
-      "feature": "V12",
-      "importance": 0.001877
+      "feature": "V17",
+      "importance": 0.170197
     },
     {
-      "feature": "V26",
-      "importance": 0.001602
+      "feature": "V4",
+      "importance": 0.098509
     },
     {
-      "feature": "V20",
-      "importance": 0.000794
+      "feature": "V3",
+      "importance": 0.060037
     },
     {
-      "feature": "V9",
-      "importance": 0.000198
+      "feature": "Amount",
+      "importance": 0.049639
+    },
+    {
+      "feature": "V1",
+      "importance": 0.039488
+    },
+    {
+      "feature": "V2",
+      "importance": 0.03528
     }
   ]
 }

@@ -29,6 +29,7 @@ tmp/
 
 # Python / ML service
 ml-service/__pycache__/
+ml-service/.kagglehub_cache/
 __pycache__/
 *.py[cod]
 .venv/

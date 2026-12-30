@@ -1,24 +1,30 @@
-==================================================
 CREDIT CARD FRAUD DETECTION - MODEL EVALUATION REPORT
-==================================================
-Champion Model: XGBoost Classifier
+======================================================
+Algorithm: XGBoost Classifier
+Dataset: creditcard.csv (283,726 rows after dropping 1,081 exact duplicates)
+Full cleaned dataset classes: 283,253 genuine, 473 fraud
+Test samples: 56,746 (56,651 genuine, 95 fraud)
+Accuracy: 0.998379
+Fraud precision: 0.510067
+Fraud recall: 0.800000
+Fraud F1-score: 0.622951
+ROC-AUC: 0.974462
+PR-AUC: 0.748479
+Confusion matrix (TN, FP, FN, TP): 56578, 73, 19, 76
 
-Metrics Summary:
---------------------------------------------------
-Accuracy: 1.0000
-Precision: 0.0000
-Recall: 0.0000
-F1-Score: 0.0000
-Average Precision: 0.0000
+Classification report:
+precision    recall  f1-score   support
 
-Classification Details:
---------------------------------------------------
-                precision    recall  f1-score   support
+     Genuine     0.9997    0.9987    0.9992     56651
+       Fraud     0.5101    0.8000    0.6230        95
 
-Legitimate (0)       1.00      1.00      1.00       395
-Fraudulent (1)       0.00      0.00      0.00         0
+    accuracy                         0.9984     56746
+   macro avg     0.7549    0.8994    0.8111     56746
+weighted avg     0.9988    0.9984    0.9986     56746
 
-      accuracy                           1.00       395
-     macro avg       0.50      0.50      0.50       395
-  weighted avg       1.00      1.00      1.00       395
-
+Parameters selected by stratified cross-validation on training split only:
+{
+  "learning_rate": 0.08,
+  "max_depth": 5
+}
+scale_pos_weight: 599.476190

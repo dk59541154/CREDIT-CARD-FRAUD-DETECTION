@@ -11,9 +11,14 @@ pip install -r requirements.txt
 ```
 
 ## 2. Train on Real `creditcard.csv`
-Place `creditcard.csv` inside `ml-service/` (or pass `--data <path>`), then run:
+Download the complete Kaggle dataset (or place its `creditcard.csv` in `ml-service/`):
 ```powershell
-python train_model.py --data creditcard.csv
+python -c "import kagglehub; print(kagglehub.dataset_download('mlg-ulb/creditcardfraud'))"
+```
+
+The Kaggle download is extracted to a local cache. Pass its `creditcard.csv` path to the trainer, for example:
+```powershell
+python train_model.py --data .kagglehub_cache/datasets/mlg-ulb/creditcardfraud/versions/3/creditcard.csv
 ```
 
 *(On Google Colab: upload `train_model.py` and `creditcard.csv`, run `!python train_model.py --data /content/creditcard.csv`, then copy the generated `fraud_model.pkl`, `scaler.pkl`, `model_metadata.json`, `metrics.json`, and `feature_importance.json` into `ml-service/`.)*

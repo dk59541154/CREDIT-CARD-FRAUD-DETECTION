@@ -1,7 +1,8 @@
 {
   "model_name": "XGBoost Classifier",
   "algorithm": "XGBoost Classifier",
-  "description": "Uploaded XGBoost Classifier trained with SMOTE and StandardScaler (Time, Amount). Connected via FastAPI inference service.",
+  "description": "XGBoost Classifier trained with scale_pos_weight computed from the training split. The stratified test set was held out for final evaluation only.",
+  "trained_at": "2026-12-30T15:01:22.073200+00:00",
   "features": [
     "V1",
     "V2",
@@ -12,54 +13,37 @@
     "V17",
     "Amount"
   ],
-  "model_expected_features": [
-    "Time",
-    "V1",
-    "V2",
-    "V3",
-    "V4",
-    "V5",
-    "V6",
-    "V7",
-    "V8",
-    "V9",
-    "V10",
-    "V11",
-    "V12",
-    "V13",
-    "V14",
-    "V15",
-    "V16",
-    "V17",
-    "V18",
-    "V19",
-    "V20",
-    "V21",
-    "V22",
-    "V23",
-    "V24",
-    "V25",
-    "V26",
-    "V27",
-    "V28",
-    "Amount"
-  ],
-  "model_feature_count": 30,
   "target": "Class",
-  "scaler_used": "StandardScaler on [Time, Amount]",
+  "scaler_used": "StandardScaler (fit on training split only)",
   "dataset": {
-    "name": "creditcard.csv (uploaded 1 MB snapshot)",
-    "total_rows": 1985,
+    "name": "creditcard.csv",
+    "total_rows": 283726,
     "columns": 31,
-    "genuine_count": 1983,
-    "fraud_count": 2,
-    "fraud_percentage": 0.1008,
-    "note": "Snapshot contains 1,985 valid rows (1 truncated row dropped). Replace with full 284,807-row creditcard.csv via train_model.py for valid fraud evaluation."
+    "genuine_count": 283253,
+    "fraud_count": 473,
+    "fraud_percentage": 0.1667,
+    "missing_values": 0,
+    "duplicate_rows": 1081
   },
-  "smote": {
-    "applied_to": "training_set_only",
-    "applied_at_inference": false,
-    "note": "SMOTE with k_neighbors=1 applied to training split only (exact counts were not exported in model_metadata.txt)."
+  "split": {
+    "strategy": "stratified",
+    "test_size": 0.2,
+    "random_state": 42,
+    "test_rows_untouched": 56746,
+    "train_genuine": 226602,
+    "train_fraud": 378,
+    "test_genuine": 56651,
+    "test_fraud": 95,
+    "train_rows": 226980
   },
-  "warning": "Uploaded model expects 30 features and was evaluated with 0 fraud rows in the test split. Unprovided features default to 0.0 during 8-feature form inference. Retrain with full creditcard.csv using train_model.py for accurate production metrics."
+  "imbalance_handling": {
+    "method": "scale_pos_weight",
+    "value": 599.4761904761905,
+    "computed_from": "training split only"
+  },
+  "selected_parameters": {
+    "learning_rate": 0.08,
+    "max_depth": 5
+  },
+  "xgboost_available": true
 }
