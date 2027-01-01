@@ -289,7 +289,14 @@ def score_transactions(rows: list[RealWorldTransactionInput]) -> list[dict[str, 
 @app.get("/health")
 def health() -> dict[str, Any]:
     if state["pipeline"] is None:
-        raise HTTPException(status_code=503, detail=state["load_error"] or "Model not loaded.")
+        return {
+            "status": "degraded",
+            "model_loaded": False,
+            "model_version": None,
+            "model_name": None,
+            "message": state["load_error"] or "Model not loaded.",
+            "legacy_archive_available": state["legacy"] is not None,
+        }
     metadata = state["metadata"] or {}
     return {
         "status": "ok",
@@ -300,6 +307,14 @@ def health() -> dict[str, Any]:
         "features": ALL_FEATURE_COLS,
         "legacy_archive_available": state["legacy"] is not None,
     }
+
+
+@app.get("/ready")
+def ready() -> dict[str, Any]:
+    """Readiness check for callers that require an active prediction model."""
+    if state["pipeline"] is None:
+        raise HTTPException(status_code=503, detail=state["load_error"] or "Model not loaded.")
+    return {"status": "ready", "model_loaded": True}
 
 
 @app.get("/model/overview")
