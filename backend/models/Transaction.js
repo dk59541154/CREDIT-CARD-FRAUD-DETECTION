@@ -1,19 +1,5 @@
 const mongoose = require("mongoose");
 
-const inputFeaturesSchema = new mongoose.Schema(
-  {
-    V1: { type: Number, required: true },
-    V2: { type: Number, required: true },
-    V3: { type: Number, required: true },
-    V4: { type: Number, required: true },
-    V10: { type: Number, required: true },
-    V14: { type: Number, required: true },
-    V17: { type: Number, required: true },
-    Amount: { type: Number, required: true, min: 0 },
-  },
-  { _id: false }
-);
-
 const transactionSchema = new mongoose.Schema(
   {
     transactionId: {
@@ -28,10 +14,9 @@ const transactionSchema = new mongoose.Schema(
       required: true,
       min: 0,
     },
-    inputFeatures: {
-      type: inputFeaturesSchema,
-      required: true,
-    },
+    // Mixed keeps prior PCA transaction documents readable while allowing
+    // new real-world feature payloads to be stored without lossy conversion.
+    inputFeatures: { type: mongoose.Schema.Types.Mixed, required: true },
     prediction: {
       type: Number,
       required: true,
@@ -48,6 +33,19 @@ const transactionSchema = new mongoose.Schema(
       default: null,
       min: 0,
       max: 1,
+    },
+    riskLevel: {
+      type: String,
+      enum: ["Low", "Medium", "High"],
+      default: null,
+    },
+    modelVersion: {
+      type: String,
+      default: null,
+    },
+    behaviourFeatures: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
     },
     isMock: {
       type: Boolean,

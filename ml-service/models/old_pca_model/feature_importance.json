@@ -1,0 +1,38 @@
+{
+  "method": "Tree-based feature importance (feature_importances_)",
+  "note": "V1-V17 are anonymized PCA components. No real-world semantic meanings are assigned.",
+  "features": [
+    {
+      "feature": "V14",
+      "importance": 0.370073
+    },
+    {
+      "feature": "V10",
+      "importance": 0.176777
+    },
+    {
+      "feature": "V17",
+      "importance": 0.170197
+    },
+    {
+      "feature": "V4",
+      "importance": 0.098509
+    },
+    {
+      "feature": "V3",
+      "importance": 0.060037
+    },
+    {
+      "feature": "Amount",
+      "importance": 0.049639
+    },
+    {
+      "feature": "V1",
+      "importance": 0.039488
+    },
+    {
+      "feature": "V2",
+      "importance": 0.03528
+    }
+  ]
+}

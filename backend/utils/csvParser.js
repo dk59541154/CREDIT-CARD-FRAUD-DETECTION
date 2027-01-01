@@ -2,9 +2,17 @@ const { parse } = require("csv-parse/sync");
 const env = require("../config/env");
 const { validateTransactionFeatures } = require("./validation");
 
+const REQUIRED_CSV_COLUMNS = [
+  "amount",
+  "country_code",
+  "channel_code",
+  "transaction_type",
+];
+
 /**
  * Parses and validates an uploaded CSV buffer for bulk fraud prediction.
- * Requires columns: V1, V2, V3, V4, V10, V14, V17, Amount.
+ * Requires real-world input columns: amount, country_code, channel_code,
+ * transaction_type. behaviour_preset is optional and defaults in validation.
  */
 function parseAndValidateCsv(buffer) {
   if (!buffer || buffer.length === 0) {
@@ -42,11 +50,11 @@ function parseAndValidateCsv(buffer) {
   }
 
   const headers = Object.keys(records[0]);
-  const missingColumns = env.requiredFeatures.filter((col) => !headers.includes(col));
+  const missingColumns = REQUIRED_CSV_COLUMNS.filter((col) => !headers.includes(col));
 
   if (missingColumns.length > 0) {
     const error = new Error(
-      `CSV is missing required column(s): ${missingColumns.join(", ")}. Required columns are: ${env.requiredFeatures.join(", ")}.`
+      `CSV is missing required column(s): ${missingColumns.join(", ")}. Required columns are: ${REQUIRED_CSV_COLUMNS.join(", ")}. Optional column: behaviour_preset.`
     );
     error.statusCode = 400;
     throw error;

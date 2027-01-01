@@ -1,0 +1,49 @@
+{
+  "model_name": "XGBoost Classifier",
+  "algorithm": "XGBoost Classifier",
+  "description": "XGBoost Classifier trained with scale_pos_weight computed from the training split. The stratified test set was held out for final evaluation only.",
+  "trained_at": "2026-12-30T15:01:22.073200+00:00",
+  "features": [
+    "V1",
+    "V2",
+    "V3",
+    "V4",
+    "V10",
+    "V14",
+    "V17",
+    "Amount"
+  ],
+  "target": "Class",
+  "scaler_used": "StandardScaler (fit on training split only)",
+  "dataset": {
+    "name": "creditcard.csv",
+    "total_rows": 283726,
+    "columns": 31,
+    "genuine_count": 283253,
+    "fraud_count": 473,
+    "fraud_percentage": 0.1667,
+    "missing_values": 0,
+    "duplicate_rows": 1081
+  },
+  "split": {
+    "strategy": "stratified",
+    "test_size": 0.2,
+    "random_state": 42,
+    "test_rows_untouched": 56746,
+    "train_genuine": 226602,
+    "train_fraud": 378,
+    "test_genuine": 56651,
+    "test_fraud": 95,
+    "train_rows": 226980
+  },
+  "imbalance_handling": {
+    "method": "scale_pos_weight",
+    "value": 599.4761904761905,
+    "computed_from": "training split only"
+  },
+  "selected_parameters": {
+    "learning_rate": 0.08,
+    "max_depth": 5
+  },
+  "xgboost_available": true
+}

@@ -1,30 +1,30 @@
 """
-Member 1 - FastAPI Machine Learning Inference Service
-=====================================================
-Serves real trained model artifacts located in ml-service/:
-  - fraud_model.pkl
-  - scaler.pkl
-  - model_metadata.json
-  - metrics.json
-  - feature_importance.json
+Credit Card Fraud Detection - FastAPI ML Service (v2 Real-World Features)
+=========================================================================
+Active Model:
+  ml-service/models/new_realworld_model/
+    - pipeline.pkl (preprocessing ColumnTransformer + trained classifier; NO SMOTE)
+    - model.pkl
+    - preprocessing.pkl
+    - model_metadata.json
+    - metrics.json
+    - feature_importance.json
 
-Supports BOTH:
-  1. 8-feature models trained with train_model.py (V1, V2, V3, V4, V10, V14, V17, Amount)
-  2. 30-feature uploaded XGBClassifier (Time, V1..V28, Amount) with StandardScaler on [Time, Amount]
-     - Accepts the 8 required features from the web app (plus optional Time / V5..V28 if provided)
-     - Defaults omitted features to 0.0 and preserves exact model.feature_names_in_ order
+Historical Archive (STRICTLY READ-ONLY — NEVER used for predictions):
+  ml-service/models/old_pca_model/
+    - model_metadata.json
+    - metrics.json
+    - feature_importance.json
 
 Endpoints:
   GET  /health
   GET  /model/overview
   GET  /model/metrics
   GET  /model/feature-importance
+  GET  /model/options
+  GET  /model/legacy
   POST /predict
   POST /predict/bulk
-
-NOTE:
-  - SMOTE is NEVER applied during inference.
-  - This service NEVER fabricates predictions, probabilities, or metrics if artifacts are missing.
 """
 
 from __future__ import annotations
@@ -33,89 +33,97 @@ import json
 import math
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 import joblib
 import numpy as np
 import pandas as pd
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 BASE_DIR = Path(__file__).resolve().parent
-REQUIRED_FEATURES = ["V1", "V2", "V3", "V4", "V10", "V14", "V17", "Amount"]
+NEW_MODEL_DIR = BASE_DIR / "models" / "new_realworld_model"
+OLD_MODEL_DIR = BASE_DIR / "models" / "old_pca_model"
 
-MODEL_PATH = BASE_DIR / "fraud_model.pkl"
-SCALER_PATH = BASE_DIR / "scaler.pkl"
-METADATA_PATH = BASE_DIR / "model_metadata.json"
-METRICS_PATH = BASE_DIR / "metrics.json"
-IMPORTANCE_PATH = BASE_DIR / "feature_importance.json"
+NUMERIC_COLS = [
+    "AMT",
+    "prev_tx_count",
+    "prev_tx_total",
+    "prev_avg_amount",
+    "amount_vs_prev_avg_diff",
+    "amount_to_prev_avg_ratio",
+    "has_prev_history",
+    "window_total_amount",
+]
+CATEGORICAL_COLS = ["TYPE", "A1", "A3"]
+ALL_FEATURE_COLS = NUMERIC_COLS + CATEGORICAL_COLS
 
-artifacts: dict[str, Any] = {
-    "model": None,
-    "scaler": None,
-    "model_features": REQUIRED_FEATURES,
-    "scaler_features": [],
+state: dict[str, Any] = {
+    "pipeline": None,
     "metadata": None,
     "metrics": None,
     "feature_importance": None,
+    "preset_map": {},
+    "legacy": None,
     "load_error": None,
 }
 
 
-def load_artifacts() -> None:
-    artifacts["model"] = None
-    artifacts["scaler"] = None
-    artifacts["model_features"] = REQUIRED_FEATURES
-    artifacts["scaler_features"] = []
-    artifacts["metadata"] = None
-    artifacts["metrics"] = None
-    artifacts["feature_importance"] = None
-    artifacts["load_error"] = None
+def _read_json_if_exists(path: Path) -> Optional[dict[str, Any]]:
+    if not path.exists():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
 
-    if not MODEL_PATH.exists():
-        artifacts["load_error"] = (
-            "fraud_model.pkl not found in ml-service/. "
-            "Run 'python train_model.py --data creditcard.csv' or place trained artifacts in ml-service/."
+
+def load_artifacts() -> None:
+    state.update(
+        {
+            "pipeline": None,
+            "metadata": None,
+            "metrics": None,
+            "feature_importance": None,
+            "preset_map": {},
+            "legacy": None,
+            "load_error": None,
+        }
+    )
+
+    pipeline_path = NEW_MODEL_DIR / "pipeline.pkl"
+    if not pipeline_path.exists():
+        state["load_error"] = (
+            f"New real-world pipeline not found at {pipeline_path}. "
+            "Run 'python train_realworld_model.py' first."
         )
         return
 
     try:
-        model = joblib.load(MODEL_PATH)
-        artifacts["model"] = model
+        state["pipeline"] = joblib.load(pipeline_path)
+        metadata = _read_json_if_exists(NEW_MODEL_DIR / "model_metadata.json")
+        state["metadata"] = metadata
+        state["metrics"] = _read_json_if_exists(NEW_MODEL_DIR / "metrics.json")
+        state["feature_importance"] = _read_json_if_exists(NEW_MODEL_DIR / "feature_importance.json")
 
-        if hasattr(model, "feature_names_in_"):
-            artifacts["model_features"] = [str(col) for col in model.feature_names_in_]
-        else:
-            artifacts["model_features"] = list(REQUIRED_FEATURES)
+        if metadata and metadata.get("options", {}).get("behaviour_presets"):
+            state["preset_map"] = {
+                preset["id"]: preset for preset in metadata["options"]["behaviour_presets"]
+            }
 
-        if SCALER_PATH.exists():
-            scaler = joblib.load(SCALER_PATH)
-            artifacts["scaler"] = scaler
-            if hasattr(scaler, "feature_names_in_"):
-                artifacts["scaler_features"] = [str(col) for col in scaler.feature_names_in_]
-            elif getattr(scaler, "n_features_in_", None) == len(artifacts["model_features"]):
-                artifacts["scaler_features"] = list(artifacts["model_features"])
-
-        if METADATA_PATH.exists():
-            artifacts["metadata"] = json.loads(METADATA_PATH.read_text(encoding="utf-8"))
-        if METRICS_PATH.exists():
-            artifacts["metrics"] = json.loads(METRICS_PATH.read_text(encoding="utf-8"))
-        if IMPORTANCE_PATH.exists():
-            artifacts["feature_importance"] = json.loads(IMPORTANCE_PATH.read_text(encoding="utf-8"))
-
-        # Do not report the known truncated legacy model as an operational model.
-        dataset_rows = (artifacts["metadata"] or {}).get("dataset", {}).get("total_rows", 0)
-        evaluation = (artifacts["metrics"] or {}).get("evaluation", {})
-        if dataset_rows < 280_000 or evaluation.get("fraud_count", 0) < 1:
-            artifacts["model"] = None
-            artifacts["load_error"] = (
-                "The installed model artifacts were not evaluated on a complete dataset containing fraud. "
-                "Place the complete creditcard.csv in ml-service/ and retrain with train_model.py."
-            )
+        old_meta = _read_json_if_exists(OLD_MODEL_DIR / "model_metadata.json")
+        old_metrics = _read_json_if_exists(OLD_MODEL_DIR / "metrics.json")
+        old_imp = _read_json_if_exists(OLD_MODEL_DIR / "feature_importance.json")
+        if old_meta or old_metrics:
+            state["legacy"] = {
+                "model_version": "v1-pca-archived",
+                "read_only": True,
+                "note": "Historical PCA-based model archived for reference only. NOT used for real-world predictions.",
+                "overview": old_meta,
+                "metrics": old_metrics,
+                "feature_importance": old_imp,
+            }
     except Exception as exc:  # pragma: no cover
-        artifacts["model"] = None
-        artifacts["load_error"] = f"Failed to load ML artifacts: {exc}"
+        state["pipeline"] = None
+        state["load_error"] = f"Failed to load new real-world ML artifacts: {exc}"
 
 
 @asynccontextmanager
@@ -125,9 +133,9 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
-    title="Credit Card Fraud Detection ML Service",
-    description="FastAPI service exposing real SMOTE-trained ML predictions and evaluation artifacts.",
-    version="1.0.0",
+    title="Credit Card Fraud Detection ML Service (v2 Real-World)",
+    description="FastAPI service serving the real-world-feature fraud detection pipeline while isolating the historical v1 PCA model.",
+    version="2.0.0",
     lifespan=lifespan,
 )
 
@@ -140,94 +148,139 @@ app.add_middleware(
 )
 
 
-class TransactionInput(BaseModel):
-    model_config = ConfigDict(extra="allow")
+class RealWorldTransactionInput(BaseModel):
+    amount: float = Field(..., ge=0, description="Transaction Amount (AMT)")
+    country_code: str = Field(..., min_length=1, max_length=16, description="Coded Country / Region Code (A1)")
+    channel_code: str = Field(..., min_length=1, max_length=16, description="Coded Channel / Mode Code (A3)")
+    transaction_type: str = Field(..., min_length=1, max_length=16, description="Coded Transaction Type (TYPE)")
+    behaviour_preset: Optional[str] = Field(
+        default="normal_history",
+        description="Dataset-derived previous behaviour preset ID",
+    )
+    prev_tx_count: Optional[int] = Field(default=None, ge=0, le=1000)
+    prev_tx_total: Optional[float] = Field(default=None, ge=0)
 
-    V1: float
-    V2: float
-    V3: float
-    V4: float
-    V10: float
-    V14: float
-    V17: float
-    Amount: float = Field(..., ge=0)
-
-    @field_validator("V1", "V2", "V3", "V4", "V10", "V14", "V17", "Amount")
+    @field_validator("amount")
     @classmethod
-    def check_finite(cls, value: float) -> float:
+    def check_finite_amount(cls, value: float) -> float:
         if not math.isfinite(value):
-            raise ValueError("Feature values must be finite numbers.")
+            raise ValueError("Transaction amount must be a finite number.")
         return float(value)
 
+    @field_validator("prev_tx_total")
+    @classmethod
+    def check_finite_prev_total(cls, value: Optional[float]) -> Optional[float]:
+        if value is not None and not math.isfinite(value):
+            raise ValueError("Previous transaction total must be a finite number.")
+        return float(value) if value is not None else None
 
-class BulkPredictionRequest(BaseModel):
-    transactions: list[TransactionInput] = Field(..., min_length=1, max_length=5000)
+
+class BulkRealWorldRequest(BaseModel):
+    transactions: list[RealWorldTransactionInput] = Field(..., min_length=1, max_length=5000)
 
 
-def require_model():
-    if artifacts["model"] is None:
+def compute_risk_level(probability: float) -> str:
+    thresholds = (state["metadata"] or {}).get("risk_thresholds", {})
+    low_max = float(thresholds.get("low_max", 0.30))
+    medium_max = float(thresholds.get("medium_max", 0.70))
+    if probability < low_max:
+        return "Low"
+    if probability < medium_max:
+        return "Medium"
+    return "High"
+
+
+def resolve_behaviour(tx: RealWorldTransactionInput) -> tuple[float, float, str]:
+    if tx.prev_tx_count is not None and tx.prev_tx_total is not None:
+        return float(tx.prev_tx_count), float(tx.prev_tx_total), "custom"
+
+    preset_id = tx.behaviour_preset or "first_transaction"
+    preset = state["preset_map"].get(preset_id)
+    if preset is None:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Invalid behaviour_preset '{preset_id}'. "
+                f"Valid options: {list(state['preset_map'].keys())}, "
+                "or provide explicit prev_tx_count and prev_tx_total."
+            ),
+        )
+    return float(preset["prev_tx_count"]), float(preset["prev_tx_total"]), preset_id
+
+
+def build_feature_row(tx: RealWorldTransactionInput) -> tuple[dict[str, Any], dict[str, Any]]:
+    prev_tx_count, prev_tx_total, resolved_mode = resolve_behaviour(tx)
+    amt = float(tx.amount)
+    has_prev_history = 1 if prev_tx_count > 0 else 0
+    prev_avg_amount = prev_tx_total / max(prev_tx_count, 1.0) if prev_tx_count > 0 else 0.0
+    amount_vs_prev_avg_diff = amt - prev_avg_amount if prev_tx_count > 0 else 0.0
+    amount_to_prev_avg_ratio = amt / (prev_avg_amount + 1.0) if prev_tx_count > 0 else 1.0
+    window_total_amount = amt + prev_tx_total
+
+    model_row = {
+        "AMT": amt,
+        "prev_tx_count": prev_tx_count,
+        "prev_tx_total": prev_tx_total,
+        "prev_avg_amount": prev_avg_amount,
+        "amount_vs_prev_avg_diff": amount_vs_prev_avg_diff,
+        "amount_to_prev_avg_ratio": amount_to_prev_avg_ratio,
+        "has_prev_history": has_prev_history,
+        "window_total_amount": window_total_amount,
+        "TYPE": str(tx.transaction_type).strip(),
+        "A1": str(tx.country_code).strip(),
+        "A3": str(tx.channel_code).strip(),
+    }
+
+    behaviour_summary = {
+        "mode": resolved_mode,
+        "prev_tx_count": int(prev_tx_count),
+        "prev_tx_total": round(prev_tx_total, 2),
+        "prev_avg_amount": round(prev_avg_amount, 2),
+        "window_total_amount": round(window_total_amount, 2),
+        "amount_vs_prev_avg_diff": round(amount_vs_prev_avg_diff, 2),
+        "amount_to_prev_avg_ratio": round(amount_to_prev_avg_ratio, 4),
+    }
+    return model_row, behaviour_summary
+
+
+def require_pipeline():
+    if state["pipeline"] is None:
         raise HTTPException(
             status_code=503,
-            detail=artifacts["load_error"] or "ML model is not loaded.",
+            detail=state["load_error"] or "New real-world ML model is not loaded.",
         )
-    return artifacts["model"], artifacts["scaler"]
+    return state["pipeline"]
 
 
-def predict_rows(rows: list[TransactionInput]) -> list[dict[str, Any]]:
-    model, scaler = require_model()
-    model_features: list[str] = artifacts["model_features"]
-    scaler_features: list[str] = artifacts["scaler_features"]
+def score_transactions(rows: list[RealWorldTransactionInput]) -> list[dict[str, Any]]:
+    pipeline = require_pipeline()
+    model_rows = []
+    behaviours = []
+    for tx in rows:
+        mr, bh = build_feature_row(tx)
+        model_rows.append(mr)
+        behaviours.append(bh)
 
-    # Build DataFrame in the exact column order expected by the loaded model.
-    # For 30-feature models receiving the 8-feature web payload, omitted features default to 0.0.
-    records: list[dict[str, float]] = []
-    for row in rows:
-        raw_dict = row.model_dump()
-        record: dict[str, float] = {}
-        for col in model_features:
-            val = raw_dict.get(col, 0.0)
-            try:
-                num = float(val)
-            except (TypeError, ValueError):
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Optional feature '{col}' must be a finite number.",
-                )
-            if not math.isfinite(num):
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Feature '{col}' must be a finite number.",
-                )
-            record[col] = num
-        records.append(record)
+    X_df = pd.DataFrame(model_rows, columns=ALL_FEATURE_COLS)
+    preds = pipeline.predict(X_df)
+    probs = pipeline.predict_proba(X_df)[:, 1] if hasattr(pipeline, "predict_proba") else None
 
-    X_df = pd.DataFrame(records, columns=model_features)
-
-    # Apply the exact scaler fitted during training (either subset [Time, Amount] or full feature set)
-    if scaler is not None:
-        if scaler_features and all(col in X_df.columns for col in scaler_features):
-            X_df = X_df.copy()
-            X_df[scaler_features] = scaler.transform(X_df[scaler_features])
-            X_input = X_df
-        elif getattr(scaler, "n_features_in_", None) == X_df.shape[1]:
-            X_input = scaler.transform(X_df)
-        else:
-            X_input = X_df
-    else:
-        X_input = X_df
-
-    preds = model.predict(X_input)
-    probs = model.predict_proba(X_input)[:, 1] if hasattr(model, "predict_proba") else None
-
+    metadata = state["metadata"] or {}
     results: list[dict[str, Any]] = []
     for idx, pred_raw in enumerate(preds):
         pred_class = int(pred_raw)
-        prob_val = round(float(np.clip(probs[idx], 0.0, 1.0)), 6) if probs is not None else None
+        prob_val = round(float(np.clip(probs[idx], 0.0, 1.0)), 6) if probs is not None else float(pred_class)
+        risk_level = compute_risk_level(prob_val)
         results.append(
             {
-                "prediction": pred_class,
+                "prediction": "Fraud" if pred_class == 1 else "Genuine",
+                "prediction_class": pred_class,
                 "prediction_label": "Fraud" if pred_class == 1 else "Genuine",
                 "fraud_probability": prob_val,
+                "risk_level": risk_level,
+                "model_version": "v2-realworld",
+                "model_name": metadata.get("model_name"),
+                "behaviour_features": behaviours[idx],
             }
         )
     return results
@@ -235,68 +288,69 @@ def predict_rows(rows: list[TransactionInput]) -> list[dict[str, Any]]:
 
 @app.get("/health")
 def health() -> dict[str, Any]:
-    if artifacts["model"] is None:
-        raise HTTPException(
-            status_code=503,
-            detail=artifacts["load_error"] or "ML model artifacts not loaded.",
-        )
-    metadata = artifacts["metadata"] or {}
+    if state["pipeline"] is None:
+        raise HTTPException(status_code=503, detail=state["load_error"] or "Model not loaded.")
+    metadata = state["metadata"] or {}
     return {
         "status": "ok",
         "model_loaded": True,
-        "scaler_loaded": artifacts["scaler"] is not None,
-        "model_name": metadata.get("model_name") or type(artifacts["model"]).__name__,
-        "model_feature_count": len(artifacts["model_features"]),
-        "scaler_features": artifacts["scaler_features"],
-        "api_features": REQUIRED_FEATURES,
+        "model_version": "v2-realworld",
+        "model_name": metadata.get("model_name"),
+        "algorithm": metadata.get("algorithm"),
+        "features": ALL_FEATURE_COLS,
+        "legacy_archive_available": state["legacy"] is not None,
     }
 
 
 @app.get("/model/overview")
 def model_overview() -> dict[str, Any]:
-    if artifacts["model"] is None:
-        raise HTTPException(status_code=503, detail=artifacts["load_error"] or "A valid evaluated model is not loaded.")
-    if artifacts["metadata"] is None:
-        raise HTTPException(
-            status_code=503,
-            detail="model_metadata.json not found. Train or export metadata first.",
-        )
-    return artifacts["metadata"]
+    if state["metadata"] is None:
+        raise HTTPException(status_code=503, detail="New real-world model_metadata.json not found.")
+    return state["metadata"]
+
+
+@app.get("/model/options")
+def model_options() -> dict[str, Any]:
+    if state["metadata"] is None:
+        raise HTTPException(status_code=503, detail="New real-world model metadata not found.")
+    return {
+        "model_version": "v2-realworld",
+        "options": state["metadata"].get("options", {}),
+        "field_limitations": state["metadata"].get("field_limitations", {}),
+    }
 
 
 @app.get("/model/metrics")
 def model_metrics() -> dict[str, Any]:
-    if artifacts["model"] is None:
-        raise HTTPException(status_code=503, detail=artifacts["load_error"] or "A valid evaluated model is not loaded.")
-    if artifacts["metrics"] is None:
-        raise HTTPException(
-            status_code=503,
-            detail="metrics.json not found. Train or export metrics first.",
-        )
-    return artifacts["metrics"]
+    if state["metrics"] is None:
+        raise HTTPException(status_code=503, detail="New real-world metrics.json not found.")
+    return state["metrics"]
 
 
 @app.get("/model/feature-importance")
 def model_feature_importance() -> dict[str, Any]:
-    if artifacts["model"] is None:
-        raise HTTPException(status_code=503, detail=artifacts["load_error"] or "A valid evaluated model is not loaded.")
-    if artifacts["feature_importance"] is None:
-        raise HTTPException(
-            status_code=503,
-            detail="feature_importance.json not found. Train or export feature importance first.",
-        )
-    return artifacts["feature_importance"]
+    if state["feature_importance"] is None:
+        raise HTTPException(status_code=503, detail="New real-world feature_importance.json not found.")
+    return state["feature_importance"]
+
+
+@app.get("/model/legacy")
+def model_legacy() -> dict[str, Any]:
+    if state["legacy"] is None:
+        raise HTTPException(status_code=404, detail="Historical Version 1 PCA model archive not found.")
+    return state["legacy"]
 
 
 @app.post("/predict")
-def predict_single(transaction: TransactionInput) -> dict[str, Any]:
-    return predict_rows([transaction])[0]
+def predict_single(transaction: RealWorldTransactionInput) -> dict[str, Any]:
+    return score_transactions([transaction])[0]
 
 
 @app.post("/predict/bulk")
-def predict_bulk(payload: BulkPredictionRequest) -> dict[str, Any]:
-    predictions = predict_rows(payload.transactions)
+def predict_bulk(payload: BulkRealWorldRequest) -> dict[str, Any]:
+    predictions = score_transactions(payload.transactions)
     return {
         "count": len(predictions),
+        "model_version": "v2-realworld",
         "predictions": predictions,
     }

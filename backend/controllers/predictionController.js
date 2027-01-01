@@ -22,11 +22,14 @@ async function predictSingleTransaction(req, res, next) {
 
     const record = await Transaction.create({
       transactionId: generateTransactionId("TXN"),
-      amount: features.Amount,
+      amount: features.amount,
       inputFeatures: features,
       prediction: predictionResult.prediction,
       predictionLabel: predictionResult.predictionLabel,
       fraudProbability: predictionResult.fraudProbability,
+      riskLevel: predictionResult.riskLevel,
+      modelVersion: predictionResult.modelVersion,
+      behaviourFeatures: predictionResult.behaviourFeatures,
       isMock: predictionResult.isMock,
       modelSource: predictionResult.modelSource,
       source: "single",
@@ -63,11 +66,14 @@ async function predictBulkTransactions(req, res, next) {
       const pred = predictions[index];
       return {
         transactionId: generateTransactionId("BLK"),
-        amount: features.Amount,
+        amount: features.amount,
         inputFeatures: features,
         prediction: pred.prediction,
         predictionLabel: pred.predictionLabel,
         fraudProbability: pred.fraudProbability,
+        riskLevel: pred.riskLevel,
+        modelVersion: pred.modelVersion,
+        behaviourFeatures: pred.behaviourFeatures,
         isMock: pred.isMock,
         modelSource: pred.modelSource,
         source: "bulk",

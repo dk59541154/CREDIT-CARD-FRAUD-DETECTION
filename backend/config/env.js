@@ -2,7 +2,7 @@ const dotenv = require("dotenv");
 
 dotenv.config();
 
-const REQUIRED_FEATURES = ["V1", "V2", "V3", "V4", "V10", "V14", "V17", "Amount"];
+const REQUIRED_FEATURES = ["amount", "country_code", "channel_code", "transaction_type"];
 
 const env = {
   port: Number(process.env.PORT) || 5000,

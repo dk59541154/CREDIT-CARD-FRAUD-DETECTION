@@ -19,7 +19,7 @@ const PENDING_MESSAGE =
  */
 function buildTemporaryMockPrediction(features) {
   // Simple transparent placeholder rule purely to allow testing both UI states
-  const flaggedForUiTest = Number(features.Amount) >= 5000;
+  const flaggedForUiTest = Number(features.amount) >= 5000;
   return {
     prediction: flaggedForUiTest ? 1 : 0,
     predictionLabel: flaggedForUiTest ? "Fraud" : "Genuine",
@@ -125,7 +125,12 @@ async function getFeatureImportance() {
 }
 
 function normalizeMlPredictionResponse(raw) {
-  const prediction = Number(raw.prediction ?? raw.prediction_class ?? raw.class);
+  // v2 returns a display label in `prediction` and the numeric class in
+  // `prediction_class`; older FastAPI responses returned a numeric prediction.
+  const predictionValue = raw.prediction_class ?? raw.class ?? raw.prediction;
+  const prediction = typeof predictionValue === "string"
+    ? ({ Fraud: 1, Genuine: 0 }[predictionValue] ?? Number(predictionValue))
+    : Number(predictionValue);
   if (prediction !== 0 && prediction !== 1) {
     throw new Error("Invalid prediction class returned by ML service (expected 0 or 1).");
   }
@@ -141,10 +146,27 @@ function normalizeMlPredictionResponse(raw) {
     prediction,
     predictionLabel: raw.prediction_label || raw.predictionLabel || (prediction === 1 ? "Fraud" : "Genuine"),
     fraudProbability,
+    riskLevel: raw.risk_level || raw.riskLevel || null,
+    modelVersion: raw.model_version || raw.modelVersion || null,
+    behaviourFeatures: raw.behaviour_features || raw.behaviourFeatures || null,
     isMock: false,
     modelSource: "ml-service",
     warning: null,
   };
+}
+
+function formatMlValidationDetail(detail) {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    return detail
+      .map((item) => {
+        if (typeof item === "string") return item;
+        const location = Array.isArray(item?.loc) ? item.loc.slice(1).join(".") : "input";
+        return item?.msg ? `${location}: ${item.msg}` : JSON.stringify(item);
+      })
+      .join("; ");
+  }
+  return detail ? JSON.stringify(detail) : "ML service rejected the prediction input.";
 }
 
 async function predictSingle(features) {
@@ -154,7 +176,7 @@ async function predictSingle(features) {
   } catch (error) {
     if (error.response && error.response.status >= 400 && error.response.status < 500) {
       const err = new Error(
-        error.response.data?.detail || "ML service rejected the prediction input."
+        formatMlValidationDetail(error.response.data?.detail)
       );
       err.statusCode = error.response.status;
       throw err;
@@ -183,7 +205,7 @@ async function predictBulk(transactions) {
   } catch (error) {
     if (error.response && error.response.status >= 400 && error.response.status < 500) {
       const err = new Error(
-        error.response.data?.detail || "ML service rejected the bulk prediction request."
+        formatMlValidationDetail(error.response.data?.detail)
       );
       err.statusCode = error.response.status;
       throw err;
