@@ -89,11 +89,44 @@ def load_artifacts() -> None:
         }
     )
 
+    old_meta = _read_json_if_exists(OLD_MODEL_DIR / "model_metadata.json")
+    old_metrics = _read_json_if_exists(OLD_MODEL_DIR / "metrics.json")
+    old_imp = _read_json_if_exists(OLD_MODEL_DIR / "feature_importance.json")
+    if old_meta:
+        old_meta["model_status"] = "archived"
+        old_meta["prediction_enabled"] = False
+        old_meta["warning"] = (
+            "This is the retained PCA model archive. Its evaluation data is available "
+            "for review, but its prediction pipeline is not enabled by this service."
+        )
+        state["metadata"] = old_meta
+    if old_metrics:
+        old_metrics["model_status"] = "archived"
+        old_metrics["warning"] = (
+            "These are evaluation results for the archived PCA model and do not describe an active prediction service."
+        )
+    state["metrics"] = old_metrics
+    if old_imp:
+        old_imp["model_status"] = "archived"
+        old_imp["warning"] = (
+            "These importance values belong to the archived PCA model. V1–V28 are anonymized components."
+        )
+    state["feature_importance"] = old_imp
+    if old_meta or old_metrics or old_imp:
+        state["legacy"] = {
+            "model_version": "v1-pca-archived",
+            "read_only": True,
+            "note": "Archived PCA model information is available for review; predictions are disabled.",
+            "overview": old_meta,
+            "metrics": old_metrics,
+            "feature_importance": old_imp,
+        }
+
     pipeline_path = NEW_MODEL_DIR / "pipeline.pkl"
     if not pipeline_path.exists():
         state["load_error"] = (
-            f"New real-world pipeline not found at {pipeline_path}. "
-            "Run 'python train_realworld_model.py' first."
+            "No active prediction pipeline is installed. Archived model overview, "
+            "evaluation metrics, and feature importance remain available."
         )
         return
 
@@ -109,18 +142,6 @@ def load_artifacts() -> None:
                 preset["id"]: preset for preset in metadata["options"]["behaviour_presets"]
             }
 
-        old_meta = _read_json_if_exists(OLD_MODEL_DIR / "model_metadata.json")
-        old_metrics = _read_json_if_exists(OLD_MODEL_DIR / "metrics.json")
-        old_imp = _read_json_if_exists(OLD_MODEL_DIR / "feature_importance.json")
-        if old_meta or old_metrics:
-            state["legacy"] = {
-                "model_version": "v1-pca-archived",
-                "read_only": True,
-                "note": "Historical PCA-based model archived for reference only. NOT used for real-world predictions.",
-                "overview": old_meta,
-                "metrics": old_metrics,
-                "feature_importance": old_imp,
-            }
     except Exception as exc:  # pragma: no cover
         state["pipeline"] = None
         state["load_error"] = f"Failed to load new real-world ML artifacts: {exc}"

@@ -66,7 +66,9 @@ export default function ModelOverviewPage() {
             <div>
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-400/20 text-emerald-200 text-xs font-semibold border border-emerald-300/30">
                 <CheckCircle2 className="h-3.5 w-3.5" />
-                Active Production Model Connected
+                {info?.model_status === "archived"
+                  ? "Archived Model • Review Only"
+                  : "Active Production Model Connected"}
               </span>
               <h3 className="text-2xl font-extrabold mt-2 tracking-tight">
                 {info.algorithm || info.model_name}
@@ -141,10 +143,13 @@ export default function ModelOverviewPage() {
           <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
             Imbalance Strategy
           </p>
-          <p className="text-base font-bold text-[#0B192C] mt-1">SMOTE (Train Only)</p>
+          <p className="text-base font-bold text-[#0B192C] mt-1">
+            {info?.imbalance_handling?.method || "Not specified"}
+          </p>
           <p className="text-xs text-slate-500 mt-1">
-            Synthetic Minority Oversampling applied strictly to training folds to avoid
-            data leakage. Test set remains untouched.
+            {info?.imbalance_handling?.computed_from
+              ? `Configured from ${info.imbalance_handling.computed_from}.`
+              : "Imbalance handling details are not available."}
           </p>
         </div>
       </div>

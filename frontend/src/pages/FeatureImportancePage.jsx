@@ -89,7 +89,7 @@ export default function FeatureImportancePage() {
           </div>
         </div>
         <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-          Actual Model Values
+          {result.data.model_status === "archived" ? "Archived Model Values" : "Actual Model Values"}
         </span>
       </div>
 

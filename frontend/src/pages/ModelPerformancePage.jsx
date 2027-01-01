@@ -72,14 +72,16 @@ export default function ModelPerformancePage() {
       <div className="card-surface p-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wider text-blue-700">
-            Actual Test-Set Evaluation (Unmodified Distribution)
+            {data.model_status === "archived"
+              ? "Archived Test-Set Evaluation"
+              : "Actual Test-Set Evaluation (Unmodified Distribution)"}
           </p>
           <h3 className="text-lg font-bold text-[#0B192C] mt-0.5">
             {data.model_name || data.algorithm || "Selected Best Model"}
           </h3>
         </div>
         <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-          Verified FastAPI Output
+          {data.model_status === "archived" ? "Archived Model Metrics" : "Verified FastAPI Output"}
         </span>
       </div>
 
