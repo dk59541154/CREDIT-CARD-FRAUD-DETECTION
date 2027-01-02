@@ -95,10 +95,6 @@ def load_artifacts() -> None:
     if old_meta:
         old_meta["model_status"] = "archived"
         old_meta["prediction_enabled"] = False
-        old_meta["warning"] = (
-            "This is the retained PCA model archive. Its evaluation data is available "
-            "for review, but its prediction pipeline is not enabled by this service."
-        )
         state["metadata"] = old_meta
     if old_metrics:
         old_metrics["model_status"] = "archived"
